@@ -1,0 +1,18 @@
+{
+  "name": "Life Hub",
+  "short_name": "Life Hub",
+  "description": "A calm daily command center for habits, tasks, and real free time.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121211",
+  "theme_color": "#121211",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
