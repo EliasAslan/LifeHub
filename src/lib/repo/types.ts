@@ -96,6 +96,40 @@ export interface TodayHabitItem {
   schedulingHint: WeeklyQuotaHint | null;
 }
 
+export type EventRecurrence = "none" | "daily" | "weekly";
+export type EventKind = "event" | "protected_downtime";
+
+export interface EventRecord {
+  userId: string;
+  id: string;
+  title: string;
+  startAt: number;
+  endAt: number;
+  recurrenceRule: EventRecurrence;
+  kind: EventKind;
+  source: string;
+  externalId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+export interface CreateEventInput {
+  title: string;
+  startAt: number;
+  endAt: number;
+  recurrenceRule?: EventRecurrence;
+  kind?: EventKind;
+}
+
+export interface UpdateEventInput {
+  title?: string;
+  startAt?: number;
+  endAt?: number;
+  recurrenceRule?: EventRecurrence;
+  kind?: EventKind;
+}
+
 export interface TodayPayload {
   todayDate: string;
   selectedDate: string;
@@ -104,6 +138,7 @@ export interface TodayPayload {
   weekDays: RhythmDay[];
   habits: TodayHabitItem[];
   tasks: TaskRecord[];
+  events: EventRecord[];
   totalOpenTaskCount: number;
 }
 
@@ -243,6 +278,15 @@ export interface LifeHubRepo {
   ): Promise<TaskRecord | null>;
   deleteTask(userId: string, taskId: string): Promise<boolean>;
   restoreTask(userId: string, taskId: string): Promise<TaskRecord | null>;
+  listEvents(userId: string): Promise<EventRecord[]>;
+  createEvent(userId: string, input: CreateEventInput): Promise<EventRecord>;
+  updateEvent(
+    userId: string,
+    eventId: string,
+    patch: UpdateEventInput
+  ): Promise<EventRecord | null>;
+  deleteEvent(userId: string, eventId: string): Promise<boolean>;
+  restoreEvent(userId: string, eventId: string): Promise<EventRecord | null>;
   rescheduleOccurrence(
     userId: string,
     habitId: string,

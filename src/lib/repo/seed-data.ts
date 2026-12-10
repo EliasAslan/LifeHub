@@ -1,6 +1,8 @@
+import { dateTimeToEpochMs } from "@/lib/calendar-engine";
 import { addDays } from "@/lib/habit-engine";
 import { getLogicalDate } from "@/lib/logical-day";
 import type {
+  EventRecord,
   GoalRecord,
   HabitOccurrenceRecord,
   HabitRecord,
@@ -348,5 +350,50 @@ export function buildSeedData(userId: string, now = Date.now()) {
     },
   ];
 
-  return { settings, goals, habits, occurrences, tasks };
+  const events: EventRecord[] = [
+    {
+      userId,
+      id: "ev-lectures",
+      title: "University Lectures",
+      startAt: dateTimeToEpochMs(addDays(todayDate, -7), "08:30"),
+      endAt: dateTimeToEpochMs(addDays(todayDate, -7), "11:00"),
+      recurrenceRule: "weekly",
+      kind: "event",
+      source: "manual",
+      externalId: null,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    },
+    {
+      userId,
+      id: "ev-study-group",
+      title: "Study group — Lab B",
+      startAt: dateTimeToEpochMs(todayDate, "13:00"),
+      endAt: dateTimeToEpochMs(todayDate, "14:45"),
+      recurrenceRule: "none",
+      kind: "event",
+      source: "manual",
+      externalId: null,
+      createdAt: now + 1,
+      updatedAt: now + 1,
+      deletedAt: null,
+    },
+    {
+      userId,
+      id: "ev-downtime",
+      title: "Protected downtime",
+      startAt: dateTimeToEpochMs(addDays(todayDate, -7), "15:00"),
+      endAt: dateTimeToEpochMs(addDays(todayDate, -7), "16:30"),
+      recurrenceRule: "daily",
+      kind: "protected_downtime",
+      source: "manual",
+      externalId: null,
+      createdAt: now + 2,
+      updatedAt: now + 2,
+      deletedAt: null,
+    },
+  ];
+
+  return { settings, goals, habits, occurrences, tasks, events };
 }

@@ -16,6 +16,74 @@ function getContext(): AudioContext | null {
   return audioCtx;
 }
 
+const PENTATONIC_HZ = [392.0, 440.0, 493.88, 587.33, 659.25, 783.99];
+
+/**
+ * Tactile haptic signatures for mobile Android devices.
+ */
+export function triggerHaptic(
+  pattern: "tick" | "seal" | "detent" | "undo"
+): void {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
+    return;
+  }
+  try {
+    if (pattern === "tick") navigator.vibrate(8);
+    else if (pattern === "detent") navigator.vibrate(6);
+    else if (pattern === "seal") navigator.vibrate([12, 24, 18]);
+    else navigator.vibrate(10);
+  } catch {
+    // Ignore restricted vibration contexts
+  }
+}
+
+/**
+ * Warm, muted ceramic/wooden seal tone that ascends gently along a calm
+ * pentatonic scale as you seal habits throughout the day.
+ */
+export function playPentatonicSeal(
+  enabled: boolean,
+  completedIndex = 0
+): void {
+  if (!enabled) return;
+  const ctx = getContext();
+  if (!ctx) return;
+
+  const baseFreq =
+    PENTATONIC_HZ[Math.abs(completedIndex) % PENTATONIC_HZ.length];
+  const now = ctx.currentTime;
+
+  const osc = ctx.createOscillator();
+  const harmonic = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const harmonicGain = ctx.createGain();
+
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(baseFreq, now);
+  osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.12, now + 0.065);
+
+  harmonic.type = "triangle";
+  harmonic.frequency.setValueAtTime(baseFreq * 1.5, now);
+
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.075, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+  harmonicGain.gain.setValueAtTime(0.001, now);
+  harmonicGain.gain.linearRampToValueAtTime(0.02, now + 0.012);
+  harmonicGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+  osc.connect(gain);
+  harmonic.connect(harmonicGain);
+  gain.connect(ctx.destination);
+  harmonicGain.connect(ctx.destination);
+
+  osc.start(now);
+  harmonic.start(now);
+  osc.stop(now + 0.15);
+  harmonic.stop(now + 0.1);
+}
+
 /**
  * Warm, muted ~45ms ceramic/wooden tap for completing a habit or task.
  */

@@ -14,9 +14,11 @@ import {
 } from "@/lib/scheduling-engine";
 import { buildSeedData } from "./seed-data";
 import type {
+  CreateEventInput,
   CreateGoalInput,
   CreateHabitInput,
   CreateTaskInput,
+  EventRecord,
   GoalRecord,
   HabitOccurrenceRecord,
   HabitRecord,
@@ -26,6 +28,7 @@ import type {
   TaskRecord,
   TodayHabitItem,
   TodayPayload,
+  UpdateEventInput,
   UpdateGoalInput,
   UpdateHabitInput,
   UpdateSettingsInput,
@@ -39,6 +42,7 @@ interface LocalStoreFile {
   habits: HabitRecord[];
   occurrences: HabitOccurrenceRecord[];
   tasks: TaskRecord[];
+  events: EventRecord[];
   pushSubscriptions: PushSubscriptionRecord[];
 }
 
@@ -57,6 +61,7 @@ function loadStore(userId: string): LocalStoreFile {
       habits: seed.habits,
       occurrences: seed.occurrences,
       tasks: seed.tasks,
+      events: seed.events,
       pushSubscriptions: [],
     };
     writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2), "utf8");
@@ -93,6 +98,11 @@ function loadStore(userId: string): LocalStoreFile {
       }
       return t;
     });
+    needsUpgrade = true;
+  }
+  if (!Array.isArray(parsed.events)) {
+    const seed = buildSeedData(userId);
+    parsed.events = seed.events;
     needsUpgrade = true;
   }
   if (!Array.isArray(parsed.pushSubscriptions)) {
@@ -306,6 +316,10 @@ export const localDevRepo: LifeHubRepo = {
           t.dueDate < todayDate)
     );
 
+    const userEvents = store.events
+      .filter((e) => e.userId === userId && e.deletedAt == null)
+      .sort((a, b) => a.startAt - b.startAt);
+
     return {
       todayDate,
       selectedDate,
@@ -314,6 +328,7 @@ export const localDevRepo: LifeHubRepo = {
       weekDays: buildWeekSummary(selectedDate, todayDate, userHabits, userOccs),
       habits: todayHabits,
       tasks: userTasks,
+      events: userEvents,
       totalOpenTaskCount,
     };
   },
@@ -878,5 +893,89 @@ export const localDevRepo: LifeHubRepo = {
     return store.pushSubscriptions.filter(
       (s) => s.userId === userId && s.deletedAt == null
     );
+  },
+
+  async listEvents(userId) {
+    const store = loadStore(userId);
+    return store.events
+      .filter((e) => e.userId === userId && e.deletedAt == null)
+      .sort((a, b) => a.startAt - b.startAt);
+  },
+
+  async createEvent(userId, input: CreateEventInput) {
+    const store = loadStore(userId);
+    const now = Date.now();
+    const event: EventRecord = {
+      userId,
+      id: `ev-${now}-${Math.random().toString(36).slice(2, 7)}`,
+      title: input.title.trim(),
+      startAt: input.startAt,
+      endAt: input.endAt,
+      recurrenceRule: input.recurrenceRule ?? "none",
+      kind: input.kind ?? "event",
+      source: "manual",
+      externalId: null,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    store.events.push(event);
+    saveStore(store);
+    return event;
+  },
+
+  async updateEvent(userId, eventId, patch: UpdateEventInput) {
+    const store = loadStore(userId);
+    const idx = store.events.findIndex(
+      (e) => e.userId === userId && e.id === eventId && e.deletedAt == null
+    );
+    if (idx === -1) return null;
+    const curr = store.events[idx];
+    const updated: EventRecord = {
+      ...curr,
+      ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+      ...(patch.startAt !== undefined ? { startAt: patch.startAt } : {}),
+      ...(patch.endAt !== undefined ? { endAt: patch.endAt } : {}),
+      ...(patch.recurrenceRule !== undefined
+        ? { recurrenceRule: patch.recurrenceRule }
+        : {}),
+      ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+      updatedAt: Date.now(),
+    };
+    store.events[idx] = updated;
+    saveStore(store);
+    return updated;
+  },
+
+  async deleteEvent(userId, eventId) {
+    const store = loadStore(userId);
+    const idx = store.events.findIndex(
+      (e) => e.userId === userId && e.id === eventId && e.deletedAt == null
+    );
+    if (idx === -1) return false;
+    const now = Date.now();
+    store.events[idx] = {
+      ...store.events[idx],
+      deletedAt: now,
+      updatedAt: now,
+    };
+    saveStore(store);
+    return true;
+  },
+
+  async restoreEvent(userId, eventId) {
+    const store = loadStore(userId);
+    const idx = store.events.findIndex(
+      (e) => e.userId === userId && e.id === eventId
+    );
+    if (idx === -1) return null;
+    const restored: EventRecord = {
+      ...store.events[idx],
+      deletedAt: null,
+      updatedAt: Date.now(),
+    };
+    store.events[idx] = restored;
+    saveStore(store);
+    return restored;
   },
 };

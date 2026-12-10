@@ -6,6 +6,8 @@ import { X } from "lucide-react";
 import { HabitGlyph, type HabitIconKind } from "@/components/BrandVisuals";
 import { cn } from "@/lib/cn";
 import { useBackLayer } from "@/lib/hooks/use-back-layer";
+import { getLogicalDate } from "@/lib/logical-day";
+import { parseQuickInput } from "@/lib/nlp-parser";
 import type { GoalRecord } from "@/lib/repo/types";
 
 export interface QuickAddPayload {
@@ -18,6 +20,9 @@ export interface QuickAddPayload {
   weeklyTarget?: number;
   priority?: "normal" | "high";
   goalId?: string | null;
+  dueDate?: string | null;
+  dueTime?: string | null;
+  durationMinutes?: number;
 }
 
 const ICONS: { kind: HabitIconKind; label: string }[] = [
@@ -58,22 +63,36 @@ function QuickAddForm({
   onSubmit,
   onClose,
   goals,
+  initialTime,
 }: {
   onSubmit: (payload: QuickAddPayload) => void;
   onClose: () => void;
   goals: GoalRecord[];
+  initialTime?: string | null;
 }) {
   const [kind, setKind] = useState<"habit" | "task">("habit");
   const [title, setTitle] = useState("");
   const [icon, setIcon] = useState<HabitIconKind>("stretch");
   const [timeOfDay, setTimeOfDay] =
     useState<QuickAddPayload["timeOfDay"]>("afternoon");
-  const [mode, setMode] = useState<QuickAddPayload["mode"]>("reschedulable");
-  const [reminderTime, setReminderTime] = useState("08:00");
+  const [mode, setMode] = useState<QuickAddPayload["mode"]>(
+    initialTime ? "fixed" : "reschedulable"
+  );
+  const [reminderTime, setReminderTime] = useState(initialTime || "08:00");
   const [weeklyTarget, setWeeklyTarget] = useState(3);
   const [priority, setPriority] = useState<"normal" | "high">("normal");
   const [goalId, setGoalId] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const todayDate = getLogicalDate(new Date(), 4);
+  const parsed = parseQuickInput(title, todayDate);
+
+  useEffect(() => {
+    if (initialTime) {
+      setReminderTime(initialTime);
+      setMode("fixed");
+    }
+  }, [initialTime]);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -84,18 +103,29 @@ function QuickAddForm({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const trimmed = title.trim();
+    const trimmed = parsed.cleanTitle || title.trim();
     if (!trimmed) return;
+    const resolvedTime = parsed.time ?? (initialTime || null);
+    const resolvedMode = resolvedTime && mode === "reschedulable" ? "fixed" : mode;
     onSubmit({
       kind,
       title: trimmed,
       icon,
       timeOfDay,
-      mode,
-      reminderTime: mode === "fixed" ? reminderTime : null,
-      weeklyTarget: mode === "weekly_quota" ? weeklyTarget : undefined,
-      priority: kind === "task" ? priority : undefined,
+      mode: resolvedMode,
+      reminderTime:
+        resolvedMode === "fixed" ? resolvedTime ?? reminderTime : resolvedTime,
+      weeklyTarget: resolvedMode === "weekly_quota" ? weeklyTarget : undefined,
+      priority:
+        kind === "task"
+          ? parsed.priority === "high"
+            ? "high"
+            : priority
+          : undefined,
       goalId: goalId || null,
+      dueDate: parsed.date ?? undefined,
+      dueTime: resolvedTime ?? undefined,
+      durationMinutes: parsed.durationMinutes ?? undefined,
     });
     setTitle("");
     onClose();
@@ -152,6 +182,32 @@ function QuickAddForm({
           className="w-full rounded-[10px] border border-hairline bg-subtle px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted outline-none spring-transition focus:border-sage"
         />
       </div>
+
+      {/* Live Inline NLP Token Pills */}
+      {parsed.tokens.length > 0 || initialTime ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {initialTime && !parsed.time ? (
+            <span className="rounded-full bg-slate-soft px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-accent">
+              Slotting at {initialTime}
+            </span>
+          ) : null}
+          {parsed.tokens.map((tok, i) => (
+            <span
+              key={`${tok.kind}-${i}`}
+              className={cn(
+                "rounded-full px-2.5 py-0.5 text-[11px] font-medium",
+                tok.kind === "priority"
+                  ? "bg-amber-soft text-amber"
+                  : tok.kind === "time"
+                    ? "bg-slate-soft font-mono text-slate-accent"
+                    : "bg-sage-soft text-sage"
+              )}
+            >
+              {tok.label}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
       {/* Quiet 1-Tap Habit Starters when empty */}
       {kind === "habit" && !title.trim() ? (
@@ -367,11 +423,13 @@ export function QuickAddSheet({
   onOpenChange,
   onAdd,
   goals: goalsProp,
+  initialTime = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: (payload: QuickAddPayload) => void;
   goals?: GoalRecord[];
+  initialTime?: string | null;
 }) {
   const [isDesktop, setIsDesktop] = useState(false);
   const [fetchedGoals, setFetchedGoals] = useState<GoalRecord[]>([]);
@@ -429,6 +487,7 @@ export function QuickAddSheet({
         >
           <QuickAddForm
             goals={goals}
+            initialTime={initialTime}
             onSubmit={onAdd}
             onClose={() => onOpenChange(false)}
           />
@@ -446,6 +505,7 @@ export function QuickAddSheet({
           <Drawer.Title className="sr-only">Quick add</Drawer.Title>
           <QuickAddForm
             goals={goals}
+            initialTime={initialTime}
             onSubmit={onAdd}
             onClose={() => onOpenChange(false)}
           />

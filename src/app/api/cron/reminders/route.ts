@@ -64,7 +64,7 @@ export async function GET(request: Request) {
         ))
   ).length;
 
-  const eodTime = "21:00";
+  const eodTime = settings.eodCheckinTime || "21:00";
   const eodCheckInDue =
     unconfirmedCount > 0 && isWithinReminderWindow(eodTime, nowDate, 15);
 

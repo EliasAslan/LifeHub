@@ -209,6 +209,63 @@ body {
   min-height: 0;
 }
 
+/* Tactile surface elevation: sunlit paper in light, 1px specular hairline in dark */
+.paper-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--border-hairline) 85%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 1px 2px rgba(28, 25, 23, 0.04),
+    0 8px 24px rgba(28, 25, 23, 0.035);
+}
+
+.dark .paper-surface {
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 8px 28px rgba(0, 0, 0, 0.32);
+}
+
+/* Translucent floating glass dock for mobile thumb-zone navigation */
+.glass-dock {
+  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(1.45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  border: 1px solid color-mix(in srgb, var(--border-hairline) 90%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 8px 28px rgba(28, 25, 23, 0.12);
+}
+
+.dark .glass-dock {
+  background-color: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 32px rgba(0, 0, 0, 0.48);
+}
+
+.hold-seal-fill {
+  transform-origin: left center;
+  will-change: transform;
+}
+
+@keyframes seal-stamp {
+  0% {
+    transform: scale(0.985);
+  }
+  45% {
+    transform: scale(1.015);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-seal-stamp {
+  animation: seal-stamp 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

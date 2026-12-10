@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
+  events,
   goals,
   habitOccurrences,
   habits,
@@ -22,9 +23,13 @@ import {
 } from "@/lib/scheduling-engine";
 import { buildSeedData } from "./seed-data";
 import type {
+  CreateEventInput,
   CreateGoalInput,
   CreateHabitInput,
   CreateTaskInput,
+  EventKind,
+  EventRecord,
+  EventRecurrence,
   GoalColorToken,
   GoalRecord,
   GoalStatus,
@@ -39,6 +44,7 @@ import type {
   TimeOfDay,
   TodayHabitItem,
   TodayPayload,
+  UpdateEventInput,
   UpdateGoalInput,
   UpdateHabitInput,
   UpdateSettingsInput,
@@ -81,6 +87,14 @@ function mapTask(row: typeof tasks.$inferSelect): TaskRecord {
   };
 }
 
+function mapEvent(row: typeof events.$inferSelect): EventRecord {
+  return {
+    ...row,
+    recurrenceRule: row.recurrenceRule as EventRecurrence,
+    kind: row.kind as EventKind,
+  };
+}
+
 async function ensureSeeded(userId: string): Promise<UserSettingsRecord> {
   const db = getDb();
   const existing = await db
@@ -113,6 +127,7 @@ async function ensureSeeded(userId: string): Promise<UserSettingsRecord> {
       .values(seed.occurrences)
       .onConflictDoNothing();
     await db.insert(tasks).values(seed.tasks).onConflictDoNothing();
+    await db.insert(events).values(seed.events).onConflictDoNothing();
   }
 
   return seed.settings;
@@ -337,6 +352,12 @@ export const neonRepo: LifeHubRepo = {
           t.dueDate < todayDate)
     );
 
+    const eventRows = await db
+      .select()
+      .from(events)
+      .where(and(eq(events.userId, userId), isNull(events.deletedAt)))
+      .orderBy(asc(events.startAt));
+
     return {
       todayDate,
       selectedDate,
@@ -345,6 +366,7 @@ export const neonRepo: LifeHubRepo = {
       weekDays: buildWeekSummary(selectedDate, todayDate, userHabits, userOccs),
       habits: todayHabits,
       tasks: userTasks,
+      events: eventRows.map(mapEvent),
       totalOpenTaskCount,
     };
   },
@@ -1093,5 +1115,94 @@ export const neonRepo: LifeHubRepo = {
         )
       );
     return rows as PushSubscriptionRecord[];
+  },
+
+  async listEvents(userId) {
+    const db = getDb();
+    await ensureSeeded(userId);
+    const rows = await db
+      .select()
+      .from(events)
+      .where(and(eq(events.userId, userId), isNull(events.deletedAt)))
+      .orderBy(asc(events.startAt));
+    return rows.map(mapEvent);
+  },
+
+  async createEvent(userId, input: CreateEventInput) {
+    const db = getDb();
+    await ensureSeeded(userId);
+    const now = Date.now();
+    const [created] = await db
+      .insert(events)
+      .values({
+        userId,
+        id: `ev-${now}-${Math.random().toString(36).slice(2, 7)}`,
+        title: input.title.trim(),
+        startAt: input.startAt,
+        endAt: input.endAt,
+        recurrenceRule: input.recurrenceRule ?? "none",
+        kind: input.kind ?? "event",
+        source: "manual",
+        externalId: null,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      })
+      .returning();
+    return mapEvent(created);
+  },
+
+  async updateEvent(userId, eventId, patch: UpdateEventInput) {
+    const db = getDb();
+    const now = Date.now();
+    const [updated] = await db
+      .update(events)
+      .set({
+        ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+        ...(patch.startAt !== undefined ? { startAt: patch.startAt } : {}),
+        ...(patch.endAt !== undefined ? { endAt: patch.endAt } : {}),
+        ...(patch.recurrenceRule !== undefined
+          ? { recurrenceRule: patch.recurrenceRule }
+          : {}),
+        ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(events.userId, userId),
+          eq(events.id, eventId),
+          isNull(events.deletedAt)
+        )
+      )
+      .returning();
+    return updated ? mapEvent(updated) : null;
+  },
+
+  async deleteEvent(userId, eventId) {
+    const db = getDb();
+    const now = Date.now();
+    const updated = await db
+      .update(events)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(events.userId, userId),
+          eq(events.id, eventId),
+          isNull(events.deletedAt)
+        )
+      )
+      .returning({ id: events.id });
+    return updated.length > 0;
+  },
+
+  async restoreEvent(userId, eventId) {
+    const db = getDb();
+    const now = Date.now();
+    const [restored] = await db
+      .update(events)
+      .set({ deletedAt: null, updatedAt: now })
+      .where(and(eq(events.userId, userId), eq(events.id, eventId)))
+      .returning();
+    return restored ? mapEvent(restored) : null;
   },
 };

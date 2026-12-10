@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useBackLayer } from "@/lib/hooks/use-back-layer";
+import { getLogicalDate } from "@/lib/logical-day";
+import { parseQuickInput } from "@/lib/nlp-parser";
 import { cn } from "@/lib/cn";
 
 interface CommandBarProps {
@@ -65,9 +67,23 @@ export function CommandBar({
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (disabled) return;
+      const target = e.target as HTMLElement | null;
+      const isTyping = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable)
+      );
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         onOpenChange(!open);
+        return;
+      }
+      if (!isTyping && !open && e.key === "/") {
+        e.preventDefault();
+        onOpenChange(true);
         return;
       }
       if (open && e.key === "Escape") {
@@ -81,15 +97,25 @@ export function CommandBar({
 
   const isDark = resolvedTheme === "dark";
   const trimmed = search.trim();
+  const todayDate = getLogicalDate(new Date(), 4);
+  const parsed = parseQuickInput(trimmed, todayDate);
 
-  async function quickCreateTask(title: string) {
+  async function quickCreateTask(rawInput: string) {
+    const info = parseQuickInput(rawInput, todayDate);
+    const title = info.cleanTitle || rawInput.trim();
     if (!title || submitting) return;
     setSubmitting(true);
     try {
       const res = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({
+          title,
+          dueDate: info.date ?? undefined,
+          dueTime: info.time ?? undefined,
+          pinnedDate: info.date === todayDate ? todayDate : undefined,
+          priority: info.priority,
+        }),
       });
       if (!res.ok) throw new Error("Failed");
       window.dispatchEvent(new CustomEvent("lifehub:refresh"));
@@ -116,14 +142,14 @@ export function CommandBar({
 
   return (
     <div
-      className="animate-backdrop-in fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[14vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[12vh] backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
       onClick={() => onOpenChange(false)}
     >
       <div
-        className="animate-sheet-in w-full max-w-[480px] overflow-hidden rounded-2xl border border-hairline bg-surface shadow-xl"
+        className="paper-surface w-full max-w-[480px] overflow-hidden rounded-2xl shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <Command label="Command palette" className="flex flex-col">
@@ -133,7 +159,7 @@ export function CommandBar({
               autoFocus
               value={search}
               onValueChange={setSearch}
-              placeholder="Jump to view, add task, or toggle setting…"
+              placeholder="Jump to view, or type 'Physics tomorrow 17:00 !high'…"
               className="w-full bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
             />
             <button
@@ -144,6 +170,26 @@ export function CommandBar({
               ESC
             </button>
           </div>
+
+          {parsed.tokens.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline/60 bg-subtle/40 px-3.5 py-2">
+              {parsed.tokens.map((tok, i) => (
+                <span
+                  key={`${tok.kind}-${i}`}
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                    tok.kind === "priority"
+                      ? "bg-amber-soft text-amber"
+                      : tok.kind === "time"
+                        ? "bg-slate-soft font-mono text-slate-accent"
+                        : "bg-sage-soft text-sage"
+                  )}
+                >
+                  {tok.label}
+                </span>
+              ))}
+            </div>
+          ) : null}
 
           <Command.List className="max-h-[340px] overflow-y-auto p-2">
             <Command.Empty className="px-3 py-6 text-center text-xs text-ink-muted">
@@ -168,7 +214,7 @@ export function CommandBar({
                     <span className="truncate">
                       Add task{" "}
                       <strong className="font-medium">
-                        &ldquo;{trimmed}&rdquo;
+                        &ldquo;{parsed.cleanTitle || trimmed}&rdquo;
                       </strong>
                     </span>
                   </span>

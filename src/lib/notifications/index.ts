@@ -24,9 +24,46 @@ export interface NotificationProvider {
   ): Promise<NotificationDispatchResult>;
 }
 
+interface WebPushSubscriptionInput {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+}
+
+interface WebPushModule {
+  setVapidDetails(subject: string, publicKey: string, privateKey: string): void;
+  sendNotification(
+    subscription: WebPushSubscriptionInput,
+    payload: string,
+    options?: { TTL?: number }
+  ): Promise<unknown>;
+}
+
+async function loadWebPushModule(): Promise<WebPushModule | null> {
+  try {
+    const moduleName = "web-push";
+    const loaded = (await import(/* webpackIgnore: true */ moduleName)) as {
+      default?: WebPushModule;
+    } & Partial<WebPushModule>;
+    const candidate = loaded.default ?? loaded;
+    if (
+      typeof candidate.setVapidDetails === "function" &&
+      typeof candidate.sendNotification === "function"
+    ) {
+      return candidate as WebPushModule;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Dependency-free Web Push provider wrapper that validates VAPID configuration
- * gracefully so builds and local dev succeed without native crypto packages.
+ * RFC 8291 Web Push provider backed by the `web-push` package when installed,
+ * failing closed with a clear setup message otherwise so builds and local dev
+ * stay dependency-safe.
  */
 export class WebPushProvider implements NotificationProvider {
   readonly name = "web-push";
@@ -63,26 +100,40 @@ export class WebPushProvider implements NotificationProvider {
       };
     }
 
-    // Attempt standard Web Push endpoint dispatch with VAPID metadata header
-    // (full RFC8291 payload encryption requires an app-level VAPID signer in production).
+    const webPush = await loadWebPushModule();
+    if (!webPush) {
+      return {
+        configured: false,
+        attempted: subscriptions.length,
+        delivered: 0,
+        failed: 0,
+        reason:
+          "Install the 'web-push' package (npm install web-push) for RFC 8291 encrypted Android/Chrome Web Push delivery.",
+      };
+    }
+
+    const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!.trim();
+    const privateKey = process.env.VAPID_PRIVATE_KEY!.trim();
+    const subject =
+      process.env.VAPID_SUBJECT?.trim() || "mailto:lifehub@localhost";
+
+    webPush.setVapidDetails(subject, publicKey, privateKey);
+
     let delivered = 0;
     let failed = 0;
+    const body = JSON.stringify(payload);
+
     for (const sub of subscriptions) {
       try {
-        const res = await fetch(sub.endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            TTL: "1800",
-            "X-LifeHub-Tag": payload.tag ?? "lifehub-reminder",
+        await webPush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
-          body: JSON.stringify(payload),
-        });
-        if (res.ok || res.status === 201) {
-          delivered += 1;
-        } else {
-          failed += 1;
-        }
+          body,
+          { TTL: 1800 }
+        );
+        delivered += 1;
       } catch {
         failed += 1;
       }
